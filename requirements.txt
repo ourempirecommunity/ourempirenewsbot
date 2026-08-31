@@ -1,0 +1,8 @@
+aiogram
+aiohttp
+aiohttp-socks
+python-dotenv
+aiosqlite
+demoji
+babel
+apscheduler

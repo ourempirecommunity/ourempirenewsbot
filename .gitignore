@@ -216,3 +216,6 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
+# ourempirenewsbot
+src/database/oerChatBot.database.sqlite3
+logs.txt
