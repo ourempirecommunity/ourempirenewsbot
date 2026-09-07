@@ -1,18 +1,9 @@
-from typing import Literal, TypedDict
-
 from aiohttp import ClientSession
 
-from .wiki_user import WikiUser
-from exceptions.dokuwiki import *
+from ..dtos import WikiUser
+from ..typedefs import GetUserResponse
+from ..exceptions.dokuwiki import *
 
-from config import DOKUWIKI_URL, _DOKUWIKI_TOKEN
-
-
-class _WikiUserData(TypedDict):
-    login: str
-    name: str | None
-    mail: str | None
-    grps: list[str]
 
 class DokuWikiAPI:
     """
@@ -23,10 +14,11 @@ class DokuWikiAPI:
 
     def __init__(self, url: str, token: str) -> None:
         self._url: str = url + '/lib/exe/jsonrpc.php'
-        self.__token: str = token
-        self._id: int = 1
+        self._token: str = token
+        self._id: int = 0
         self._headers: dict[str, str] = {
             'Content-Type': 'application/json',
+            'Accept': 'application/json',
             'Authorization': f'Bearer {token}'
         }
 
@@ -95,10 +87,57 @@ class DokuWikiAPI:
                 if 'error' in data:
                     raise DokuWikiAPIError(data)
 
-                res: _WikiUserData | Literal[False] = data['result']
+                res: GetUserResponse = data['result']
                 if res is False:
                     raise DokuWikiUserNotFound(login)
                 return WikiUser(**res)
 
+    async def get_namespaces(self, category: str | None = None) -> list[str]:
+        category = category or ''
 
-dw = DokuWikiAPI(DOKUWIKI_URL, _DOKUWIKI_TOKEN)
+        async with ClientSession() as session:
+            async with session.post(
+                self._url,
+                headers=self._headers,
+                json=self._get_payload('plugin.vkuskiyutils.getNamespaces', [category])
+            ) as response:
+                if response.status != 200:
+                    raise DokuWikiHTTPError(response)
+
+                data: dict[str] = await response.json()
+                if 'error' in data:
+                    raise DokuWikiAPIError(data)
+
+                return data['result']
+
+    async def change_user_email(self, login: str, new_email: str) -> bool:
+        async with ClientSession() as session:
+            async with session.post(
+                self._url,
+                headers=self._headers,
+                json=self._get_payload('plugin.vkuskiyutils.changeUserEmail', [login, new_email])
+            ) as response:
+                if response.status != 200:
+                    raise DokuWikiHTTPError(response)
+
+                data: dict[str] = await response.json()
+                if 'error' in data:
+                    raise DokuWikiAPIError(data)
+
+                return data['result']
+
+    async def add_user_role(self, login: str, new_role: str) -> bool:
+        async with ClientSession() as session:
+            async with session.post(
+                self._url,
+                headers=self._headers,
+                json=self._get_payload('plugin.vkuskiyutils.addUserRole', [login, new_role])
+            ) as response:
+                if response.status != 200:
+                    raise DokuWikiHTTPError(response)
+
+                data: dict[str] = await response.json()
+                if 'error' in data:
+                    raise DokuWikiAPIError(data)
+
+                return data['result']

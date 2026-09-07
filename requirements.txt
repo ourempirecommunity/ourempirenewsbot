@@ -1,8 +1,12 @@
-aiogram
-aiohttp
-aiohttp-socks
-python-dotenv
+aiogram>=3.31.0
 aiosqlite
-demoji
-babel
+aiohttp
+aiosmtplib
+
 apscheduler
+
+babel
+libretranslatepy
+
+python-dotenv
+aiohttp-socks # Optional

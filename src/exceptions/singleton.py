@@ -1,0 +1,2 @@
+class SingletonObjectNotGived(Exception):
+    pass

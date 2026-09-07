@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import TYPE_CHECKING#, TypedDict
+from typing import TYPE_CHECKING
 from datetime import datetime
 
 if TYPE_CHECKING:
@@ -10,57 +10,24 @@ from aiosqlite import connect as aiosqlite_connect
 from aiosqlite import Row
 from aiogram.types import User
 
-from config import DEFAULT_TZ
-from custom_types import BoostyUser, Restriction
-from custom_annotations import ChatId#, ChatUsername
-import custom_logging as logs
+from ..models import BoostyUser, Restriction
+from ..typedefs import ChatId
+from ..utils import datetime_now
+from .. import log
 
 
-# class _User(TypedDict):
-#     id: ChatId
-#     first_name: str
-#     last_name: str | None = None
-#     username: ChatUsername | None = None
-#
-# class _BoostyUser(TypedDict):
-#     user_id: ChatId
-#     is_active: int = 1
-#     date_register: float
-#
-# class _Restriction(TypedDict):
-#     user_id: ChatId
-#     admin_id: ChatId
-#     reason: str | None
-#     until_date: float | None
-#     date_register: float
-
-
-class DbQuery:
-    def __init__(self) -> None:
-        self.conn: Connection = None
-
-    async def connect(self) -> None:
-        self.conn = await aiosqlite_connect('src/database/oerChatBot.database.sqlite3')
-        self.conn.row_factory = Row
-
-        async with self.conn.cursor() as cursor:
-            with open('src/database/oerChatBot.schema.sql', encoding='utf-8') as file:
-                sql_script = file.read()
-            await cursor.executescript(sql_script)
-            await self.conn.commit()
-
-    #######################
-    #   Таблица 'users'   #
-    #######################
+class TableUsers:
+    def __init__(self, conn: Connection) -> None:
+        self._conn=conn
 
     @staticmethod
-    def _users_is_bot(user: dict[str]) -> dict[str]:
+    def _is_bot(user: dict[str]) -> dict[str]:
         user['is_bot'] = 0
         return user
 
-    async def users_create_update(self, user: User) -> bool:
+    async def create_update(self, user: User) -> bool:
         try:
-            async with self.conn.cursor() as cur:
+            async with self._conn.cursor() as cur:
                 if user.username:
                     await cur.execute(
                         """
@@ -86,19 +53,19 @@ class DbQuery:
 
                 recorded_user = await cur.fetchone()
                 if recorded_user is None:
-                    await self.conn.rollback()
-                    logs.record(f'Failed users_create_read_update(): {user}')
+                    await self._conn.rollback()
+                    log.record(f'Failed users_create_read_update(): {user}')
                     return False
 
-                await self.conn.commit()
+                await self._conn.commit()
                 return True
 
         except Exception as e:
-            await self.conn.rollback()
-            logs.record(f'Failed users_create_read_update(): user = {user}, error = {e}')
+            await self._conn.rollback()
+            log.record(f'Failed users_create_read_update(): user = {user}, error = {e}')
             return False
 
-    async def users_read(self, user_id: ChatIdUnion) -> User | None:
+    async def read(self, user_id: ChatIdUnion) -> User | None:
         query: str = ''
         parameters: tuple = ()
 
@@ -110,32 +77,33 @@ class DbQuery:
             parameters = (user_id,)
 
         try:
-            async with self.conn.cursor() as cur:
+            async with self._conn.cursor() as cur:
                 await cur.execute(query, parameters)
 
                 user = await cur.fetchone()
                 if user is None:
-                    logs.record(f'Failed users_read(): user_id = {user_id}')
+                    log.record(f'Failed users_read(): user_id = {user_id}')
                     return None
 
-                return User(**self._users_is_bot(dict(user)))
+                return User(**self._is_bot(dict(user)))
 
         except Exception as e:
-            logs.record(f'Failed users_read(): user_id = {user_id}, error = {e}')
+            log.record(f'Failed users_read(): user_id = {user_id}, error = {e}')
             return None
 
-    #############################
-    #   Таблица 'boosty_users'  #
-    #############################
+class TableBoostyUsers:
+    def __init__(self, conn: Connection, users: TableUsers) -> None:
+        self._conn=conn
+        self._users=users
 
-    async def boosty_create_read(self, user: User) -> BoostyUser | None:
-        date_register = datetime.now(DEFAULT_TZ)
+    async def create_read(self, user: User) -> BoostyUser | None:
+        date_register = datetime_now()
 
         try:
-            if not await self.users_create_update(user):
+            if not await self._users.create_update(user):
                 return None
 
-            async with self.conn.cursor() as cur:
+            async with self._conn.cursor() as cur:
                 await cur.execute(
                     """
                     INSERT INTO boosty_users (user_id, date_register)
@@ -148,20 +116,10 @@ class DbQuery:
 
                 boosty_user = await cur.fetchone()
                 if boosty_user is None:
-                    await cur.execute(
-                        """
-                        SELECT is_active
-                        FROM boosty_users
-                        WHERE user_id = ?
-                        """,
-                        (user.id,)
-                    )
-                    boosty_user = await cur.fetchone()
-                    if boosty_user is None:
-                        logs.record(f'Failed boosty_create_read(): user = {user}')
-                        return None
+                    log.record(f'Failed boosty_create_read(): user = {user}, date_register = {date_register}')
+                    return None
 
-                await self.conn.commit()
+                await self._conn.commit()
                 return BoostyUser(
                     user=user,
                     is_active=boosty_user[0],
@@ -169,13 +127,13 @@ class DbQuery:
                 )
 
         except Exception as e:
-            await self.conn.rollback()
-            logs.record(f'Failed boosty_create_read: user = {user}, error = {e}', prefix='priority')
+            await self._conn.rollback()
+            log.record(f'Failed boosty_create_read: user = {user}, error = {e}', prefix='priority')
             return None
 
-    async def boosty_is_active(self, user_id: ChatId) -> bool | None:
+    async def is_active(self, user_id: ChatId) -> bool | None:
         try:
-            async with self.conn.cursor() as cur:
+            async with self._conn.cursor() as cur:
                 await cur.execute(
                     """
                     SELECT is_active
@@ -187,18 +145,18 @@ class DbQuery:
 
                 is_active = await cur.fetchone()
                 if is_active is None:
-                    logs.record(f'Failed boosty_is_active(): user_id = {user_id}')
+                    log.record(f'Failed boosty_is_active(): user_id = {user_id}')
                     return None
 
                 return bool(is_active[0])
 
         except Exception as e:
-            logs.record(f'Failed boosty_is_active(): user_id = {user_id}, error = {e}')
+            log.record(f'Failed boosty_is_active(): user_id = {user_id}, error = {e}')
             return False
 
-    async def boosty_update_is_active(self, user_id: ChatId, new_is_active: bool) -> None:
+    async def update_is_active(self, user_id: ChatId, new_is_active: bool) -> None:
         try:
-            async with self.conn.cursor() as cur:
+            async with self._conn.cursor() as cur:
                 await cur.execute(
                     """
                     UPDATE boosty_users
@@ -208,34 +166,35 @@ class DbQuery:
                     (int(new_is_active), user_id,)
                 )
 
-                await self.conn.commit()
+                await self._conn.commit()
 
         except Exception as e:
-            await self.conn.rollback()
-            logs.record(f'Failed boosty_update_is_active(): user_id = {user_id}, error = {e}', prefix='priority')
+            await self._conn.rollback()
+            log.record(f'Failed boosty_update_is_active(): user_id = {user_id}, error = {e}', prefix='priority')
 
-    #############################
-    #   Таблица 'restrictions'  #
-    #############################
+class TableRestrictions:
+    def __init__(self, conn: Connection, users: TableUsers):
+        self._conn=conn
+        self._users=users
 
-    async def restrictions_create(
+    async def create(
         self,
         user: User,
         admin: User,
         reason: str | None,
         date_until: datetime | None
     ) -> Restriction | None:
-        date_register = datetime.now(DEFAULT_TZ)
+        date_register = datetime_now()
         date_until_timestamp = date_until.timestamp() if date_until else None
 
         try:
-            recorded_user = await self.users_create_update(user)
-            recorded_admin = await self.users_create_update(admin)
+            recorded_user = await self._users.create_update(user)
+            recorded_admin = await self._users.create_update(admin)
             if None in (recorded_user, recorded_admin):
-                logs.record(f'Failed restrictions_create() #1: user = {user}, admin = {admin}, until_date = {date_until}, reason = {reason}')
+                log.record(f'Failed restrictions_create() #1: user = {user}, admin = {admin}, until_date = {date_until}, reason = {reason}')
                 return None
 
-            async with self.conn.cursor() as cur:
+            async with self._conn.cursor() as cur:
                 await cur.execute(
                     """
                     INSERT INTO restrictions (user_id, admin_id, reason, date_until, date_register)
@@ -248,11 +207,11 @@ class DbQuery:
 
                 restricted_user = await cur.fetchone()
                 if restricted_user is None:
-                    await self.conn.rollback()
-                    logs.record(f'Failed restrictions_create() #2: user = {user}, admin = {admin}, until_date = {date_until}, reason = {reason}')
+                    await self._conn.rollback()
+                    log.record(f'Failed restrictions_create() #2: user = {user}, admin = {admin}, until_date = {date_until}, reason = {reason}')
                     return None
 
-                await self.conn.commit()
+                await self._conn.commit()
                 return Restriction(
                     user=user,
                     admin=admin,
@@ -262,13 +221,13 @@ class DbQuery:
                 )
 
         except Exception as e:
-            await self.conn.rollback()
-            logs.record(f'Failed restrictions_create(): user = {user}, admin = {admin}, until_date = {date_until}, reason = {reason}, error = {e}')
+            await self._conn.rollback()
+            log.record(f'Failed restrictions_create(): user = {user}, admin = {admin}, until_date = {date_until}, reason = {reason}, error = {e}')
             return None
 
-    async def restrictions_read(self, user_id: ChatId) -> Restriction | None:
+    async def read(self, user_id: ChatId) -> Restriction | None:
         try:
-            async with self.conn.cursor() as cur:
+            async with self._conn.cursor() as cur:
                 await cur.execute(
                     """
                     SELECT admin_id, reason, date_until, date_register
@@ -280,13 +239,13 @@ class DbQuery:
 
                 restriction = await cur.fetchone()
                 if restriction is None:
-                    logs.record(f'Failed restrictions_read() #1: user_id = {user_id}')
+                    log.record(f'Failed restrictions_read() #1: user_id = {user_id}')
                     return None
 
-                user = await self.users_read(user_id)
-                admin = await self.users_read(restriction[0])
+                user = await self._users.read(user_id)
+                admin = await self._users.read(restriction[0])
                 if None in (user, admin):
-                    logs.record(f'Failed restrictions_read() #2: user_id = {user_id}')
+                    log.record(f'Failed restrictions_read() #2: user_id = {user_id}')
                     return None
 
                 return Restriction(
@@ -298,13 +257,13 @@ class DbQuery:
                 )
 
         except Exception as e:
-            logs.record(f'Failed restrictions_read(): user_id = {user_id}, error = {e}')
+            log.record(f'Failed restrictions_read(): user_id = {user_id}, error = {e}')
             return None
 
-    async def restrictions_delete_expired(self) -> int:
-        now_timestamp = datetime.now(DEFAULT_TZ).timestamp()
+    async def delete_expired(self) -> int:
+        now_timestamp = datetime_now().timestamp()
 
-        async with self.conn.cursor() as cur:
+        async with self._conn.cursor() as cur:
             await cur.execute(
                 """
                 DELETE FROM restrictions
@@ -312,8 +271,28 @@ class DbQuery:
                 """,
                 (now_timestamp,)
             )
-            await self.conn.commit()
+            await self._conn.commit()
             return cur.rowcount
 
+class Database:
+    def __init__(self, conn: Connection) -> None:
+        self.conn=conn
+        self.users=TableUsers(conn)
+        self.boosty_users=TableBoostyUsers(conn, self.users)
+        self.restrictions=TableRestrictions(conn, self.users)
 
-db = DbQuery()
+    @classmethod
+    async def connect(cls) -> Database:
+        conn = await aiosqlite_connect('src/database/oerChatBot.database.sqlite3')
+        conn.row_factory = Row
+
+        async with conn.cursor() as cursor:
+            with open('src/database/oerChatBot.schema.sql', encoding='utf-8') as file:
+                sql_script = file.read()
+            await cursor.executescript(sql_script)
+            await conn.commit()
+
+        return cls(conn)
+
+    async def close_connection(self) -> None:
+        await self.conn.close()

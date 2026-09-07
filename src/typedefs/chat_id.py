@@ -2,4 +2,4 @@ from __future__ import annotations
 from typing import TypeAlias
 
 
-StringError: TypeAlias = str
+ChatId: TypeAlias = int

@@ -6,8 +6,11 @@ if TYPE_CHECKING:
     from datetime import datetime
     from aiogram.types import User, Message, InlineKeyboardMarkup
 
-import utils
-from bot import kb
+from ..bot.keyboards import (
+    appeal_admin as keyboard_appeal_admin,
+    appeal_new as keyboard_appeal_new
+)
+from .. import utils
 
 
 @dataclass(frozen=True)
@@ -32,6 +35,7 @@ class Appeal:
 
     @property
     def text(self) -> str:
+        """Оформленный текст, с инфой об апелляции"""
         admin_text = f'Разбирает {self.admin.mention_html()}' if self.admin else 'Всё ещё никто не принял'
         current_page = self.current_page + 1 if self.current_page > -1 else len(self.user_messages)
         return (
@@ -39,24 +43,11 @@ class Appeal:
             f'👤 От {self.user.mention_html()}\n'
             f'🆔 <code>@{self.user.id}</code>\n\n'
             f'<blockquote>{self.user_messages[self.current_page].text}</blockquote>\n'
-            f'<i>Соо {current_page}/{len(self.user_messages)} от {utils.parse_date(self.user_messages[self.current_page].date_send, 'H:mm', tzinfo=None)}</i>\n\n'
+            f'<i>Соо {current_page}/{len(self.user_messages)} от {utils.parse_date(self.user_messages[self.current_page].date_send, 'H:mm')}</i>\n\n'
              '🛡️ ' + admin_text
         )
 
     @property
     def reply_markup(self) -> InlineKeyboardMarkup:
-        return kb.appeal_admin(self.user.id) if self.admin else kb.appeal_new(self.user.id)
-
-# class AppealMessage(TypedDict):
-#     """Объект сообщения пользователя, внутри апелляции"""
-#     id: int
-#     text: str
-#     date: datetime
-
-# class Appeal(TypedDict):
-#     """Объект апелляции"""
-#     user: User
-#     admin: User | None = None
-#     bot_admin_chat_message: Message
-#     date_create: datetime
-#     user_messages: list[AppealMessage] = []
+        """Инлайн клавиатура, подходящая под текущее состояние жалобы (принята/не принята)"""
+        return keyboard_appeal_admin(self.user.id) if self.admin else keyboard_appeal_new(self.user.id)

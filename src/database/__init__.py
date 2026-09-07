@@ -1,6 +1,4 @@
-from .db_query import DbQuery, db
+from .db_query import Database
 
-__all__ = (
-    'DbQuery',
-    'db',
-)
+
+__all__ = ('Database',)

@@ -21,4 +21,13 @@ CREATE TABLE IF NOT EXISTS restrictions (
     date_register REAL NOT NULL
 );
 
+-- CREATE TABLE IF NOT EXISTS restrictions_log (
+--     id TEXT PRIMARY KEY,
+--     user_id INTEGER,
+--     admin_id INTEGER REFERENCES users(id) ON DELETE NO ACTION,
+--     reason TEXT,
+--     date_until REAL,
+--     date_register REAL NOT NULL
+-- )
+
 COMMIT;
