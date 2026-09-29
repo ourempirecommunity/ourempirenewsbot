@@ -670,8 +670,13 @@ async def appeal_adm(callback: CallbackQuery, state: FSMContext) -> None:
     appeals_active.pop(user_id)
 
     if kind == 'forgive':
-        await callback.message.chat.unban(appeal.user.id)
-        await callback.message.chat.restrict(
+        await bot.unban_chat_member(
+            chat_id=HUB_CHAT_ID,
+            user_id=appeal.user.id,
+            only_if_banned=False
+        )
+        await bot.restrict_chat_member(
+            chat_id=HUB_CHAT_ID,
             user_id=appeal.user.id,
             permissions=DEFAULT_CHAT_PERMISSIONS
         )
