@@ -24,7 +24,8 @@ from ..config import (
     HUB_CHAT_ID, HUB_CHAT_USERNAME, PREMIUM_CHAT_ID,
     ADMIN_CHAT_ID, ADMIN_CHAT_APPEALS_THREAD_ID,
     DOKUWIKI_URL,
-    appeals_active
+    appeals_active,
+    DEFAULT_CHAT_PERMISSIONS
 )
 from ..typedefs import StringError
 from ..dtos import Appeal, AppealMessage
@@ -406,14 +407,21 @@ async def wiki_mail(callback: CallbackQuery, state: FSMContext) -> None:
     if callback.data.endswith('_new'):
         return await callback.message.edit_text(
             text=(
-                '✉️ Для того, чтобы получить право добавлять картинки на Вики, '
-                'нужно подтвердить свою почту.\n\n'
-                'Нужно просто ввести почту отдельным сообщением, '
-                'я отправлю на неё код с подтверждением, и всё.\n\n'
-                'Никакой рассылки, спама или рекламы не будет. Это нужно только для защиты от ботов.'
-            ),
-            reply_markup=kb.wiki_mail
-        )
+                '😢 <b>К сожалению, из-за санкций, сейчас нет возможности отправлять письма на email.</b>\n\n'
+                'Сейчас планируется разработка версии Нишки для дискорда, и в будущем получить право добавлять картинки '
+                'можно будет привязав две соцсети.\n\nСейчас же вы можете написать в хаб, попросив выдать Вам это право, упомянув в сообщении @vkuskiy.'
+            )
+        ) # TODO
+        # return await callback.message.edit_text(
+        #     text=(
+        #         '✉️ Для того, чтобы получить право добавлять картинки на Вики, '
+        #         'нужно подтвердить свою почту.\n\n'
+        #         'Нужно просто ввести почту отдельным сообщением, '
+        #         'я отправлю на неё код с подтверждением, и всё.\n\n'
+        #         'Никакой рассылки, спама или рекламы не будет. Это нужно только для защиты от ботов.'
+        #     ),
+        #     reply_markup=kb.wiki_mail
+        # )
 
     await state.set_state(fsm.Wiki.mail_input)
     await callback.message.edit_text('✉️ Введи в следующем сообщении свой адрес электронной почты:')
@@ -662,6 +670,11 @@ async def appeal_adm(callback: CallbackQuery, state: FSMContext) -> None:
     appeals_active.pop(user_id)
 
     if kind == 'forgive':
+        await callback.message.chat.unban(appeal.user.id)
+        await callback.message.chat.restrict(
+            user_id=appeal.user.id,
+            permissions=DEFAULT_CHAT_PERMISSIONS
+        )
         text_user = '✅ <b>Тебе согласились снять наказание.</b> Поздравляю!'
         text_appeal_result = '✅ Прощение'
 

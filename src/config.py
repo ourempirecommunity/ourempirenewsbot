@@ -54,6 +54,8 @@ if TYPE_CHECKING:
     from .typedefs import ChatId, ChatUsername
     from .dtos import Appeal
 
+from aiogram.types import ChatPermissions
+
 from .typedefs import DokuWikiGroups
 
 HUB_CHAT_ID: ChatId = -1002224341417
@@ -82,3 +84,17 @@ DOKUWIKI_GROUPS: dict[str, str] = {
 
 appeals_active: dict[ChatId, Appeal] = {}
 """Список открытых апелляций"""
+
+DEFAULT_CHAT_PERMISSIONS: ChatPermissions = ChatPermissions(
+    can_send_messages=True,
+    can_send_audios=True,
+    can_send_documents=True,
+    can_send_photos=True,
+    can_send_videos=True,
+    can_send_video_notes=True,
+    can_send_voice_notes=True,
+    can_send_polls=True,
+    can_send_other_messages=True,
+    can_add_web_page_previews=True,
+    can_react_to_messages=True
+)
