@@ -5,12 +5,17 @@ from dataclasses import dataclass
 if TYPE_CHECKING:
     from datetime import datetime
     from aiogram.types import User
+    from typedefs import TypeRestriction
 
 
 @dataclass(frozen=True)
 class Restriction:
+    id: str
     user: User
     admin: User
+    type: TypeRestriction
     reason: str | None
+    reason_forgive: str | None
+    is_active: bool
     date_until: datetime | None
     date_register: datetime

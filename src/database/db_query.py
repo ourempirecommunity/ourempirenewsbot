@@ -1,18 +1,21 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
 from datetime import datetime
+from emoji import is_emoji
 
 if TYPE_CHECKING:
     from aiosqlite import Connection
     from aiogram.types import ChatIdUnion
+    from typedefs import TypeRestriction
 
 from aiosqlite import connect as aiosqlite_connect
 from aiosqlite import Row
-from aiogram.types import User
+from aiogram.types import User, Chat
 
-from ..models import BoostyUser, Restriction
+from ..config import REASON_FORGIVE_EXPIRED
 from ..typedefs import ChatId
-from ..utils import datetime_now
+from ..models import BoostyUser, Restriction, FanChat
+from ..utils import datetime_now, token_urlsafe, nohtml
 from .. import log
 
 
@@ -54,7 +57,7 @@ class TableUsers:
                 recorded_user = await cur.fetchone()
                 if recorded_user is None:
                     await self._conn.rollback()
-                    log.record(f'Failed users_create_read_update(): {user}')
+                    log.record(f'Failed TableUsers.create_update(): {user}')
                     return False
 
                 await self._conn.commit()
@@ -62,7 +65,7 @@ class TableUsers:
 
         except Exception as e:
             await self._conn.rollback()
-            log.record(f'Failed users_create_read_update(): user = {user}, error = {e}')
+            log.record(f'Failed TableUsers.create_update(): user = {user}, error = {e}')
             return False
 
     async def read(self, user_id: ChatIdUnion) -> User | None:
@@ -82,13 +85,86 @@ class TableUsers:
 
                 user = await cur.fetchone()
                 if user is None:
-                    log.record(f'Failed users_read(): user_id = {user_id}')
+                    log.record(f'Failed TableUsers.read(): user_id = {user_id}')
                     return None
 
                 return User(**self._is_bot(dict(user)))
 
         except Exception as e:
-            log.record(f'Failed users_read(): user_id = {user_id}, error = {e}')
+            log.record(f'Failed TableUsers.read(): user_id = {user_id}, error = {e}')
+            return None
+
+class TableChats:
+    def __init__(self, conn: Connection) -> None:
+        self._conn=conn
+
+    async def create_update(self, chat: Chat) -> bool:
+        try:
+            async with self._conn.cursor() as cur:
+                if chat.username:
+                    await cur.execute(
+                        """
+                        UPDATE chats
+                        SET username = NULL
+                        WHERE username = ? and id != ?
+                        """,
+                        (chat.username, chat.id)
+                    )
+
+                await cur.execute(
+                    """
+                    INSERT INTO chats (id, "type", title, username, first_name, last_name, is_forum)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        "type" = EXCLUDED."type",
+                        title = EXCLUDED.title,
+                        username = EXCLUDED.username,
+                        first_name = EXCLUDED.first_name,
+                        last_name = EXCLUDED.last_name,
+                        is_forum = EXCLUDED.is_forum
+                    RETURNING *
+                    """,
+                    (chat.id, chat.type, chat.title, chat.username, chat.first_name, chat.last_name, chat.is_forum)
+                )
+
+                recorded_chat = await cur.fetchone()
+                if recorded_chat is None:
+                    await self._conn.rollback()
+                    log.record(f'Failed TableChats.create_update(): {chat}')
+                    return False
+
+                await self._conn.commit()
+                return True
+
+        except Exception as e:
+            await self._conn.rollback()
+            log.record(f'Failed TableChats.create_update(): chat = {chat}, error = {e}')
+            return False
+
+    async def read(self, chat_id: ChatIdUnion) -> Chat | None:
+        query: str = ''
+        parameters: tuple = ()
+
+        if isinstance(chat_id, ChatId) or chat_id.isdigit():
+            query = """SELECT * FROM chats WHERE id = ?"""
+            parameters = (int(chat_id),)
+        else:
+            query = """SELECT * FROM chats WHERE username = ?"""
+            parameters = (chat_id,)
+
+        try:
+            async with self._conn.cursor() as cur:
+                await cur.execute(query, parameters)
+
+                chat = await cur.fetchone()
+                if chat is None:
+                    log.record(f'Failed TableChats.read(): chat_id = {chat_id}')
+                    return None
+
+                return Chat(**dict(chat))
+
+        except Exception as e:
+            log.record(f'Failed TableChats.read(): chat_id = {chat_id}, error = {e}')
             return None
 
 class TableBoostyUsers:
@@ -116,7 +192,7 @@ class TableBoostyUsers:
 
                 boosty_user = await cur.fetchone()
                 if boosty_user is None:
-                    log.record(f'Failed boosty_create_read(): user = {user}, date_register = {date_register}')
+                    log.record(f'Failed TableBoostyUsers.create_read(): user = {user}, date_register = {date_register}')
                     return None
 
                 await self._conn.commit()
@@ -128,7 +204,7 @@ class TableBoostyUsers:
 
         except Exception as e:
             await self._conn.rollback()
-            log.record(f'Failed boosty_create_read: user = {user}, error = {e}', prefix='priority')
+            log.record(f'Failed TableBoostyUsers.create_read: user = {user}, error = {e}', prefix='priority')
             return None
 
     async def is_active(self, user_id: ChatId) -> bool | None:
@@ -145,13 +221,13 @@ class TableBoostyUsers:
 
                 is_active = await cur.fetchone()
                 if is_active is None:
-                    log.record(f'Failed boosty_is_active(): user_id = {user_id}')
+                    log.record(f'Failed TableBoostyUsers.is_active(): user_id = {user_id}')
                     return None
 
                 return bool(is_active[0])
 
         except Exception as e:
-            log.record(f'Failed boosty_is_active(): user_id = {user_id}, error = {e}')
+            log.record(f'Failed TableBoostyUsers.is_active(): user_id = {user_id}, error = {e}')
             return False
 
     async def update_is_active(self, user_id: ChatId, new_is_active: bool) -> None:
@@ -170,7 +246,71 @@ class TableBoostyUsers:
 
         except Exception as e:
             await self._conn.rollback()
-            log.record(f'Failed boosty_update_is_active(): user_id = {user_id}, error = {e}', prefix='priority')
+            log.record(f'Failed TableBoostyUsers.update_is_active(): user_id = {user_id}, error = {e}', prefix='priority')
+
+class TableFanChats:
+    def __init__(self, conn: Connection, chats: TableChats) -> None:
+        self._conn=conn
+        self._chats=chats
+
+    async def _check_data(
+        self,
+        chat: Chat,
+        code_name: str,
+        emoji: str
+    ) -> bool:
+        res = await self._chats.create_update(chat)
+        if not res:
+            log.record(f'Failed TableFanChats._check_data(): Неудалось записать чат в базу данных - chat = {chat}, code_name = {code_name}, emoji = {emoji}')
+            return False
+        if 3 > len(code_name) > 5:
+            log.record(f'Failed TableFanChats._check_data(): Длинна кодового названия должна быть 3-5 символа - chat = {chat}, code_name = {code_name}, emoji = {emoji}')
+            return False
+        if not is_emoji(emoji):
+            log.record(f'Failed TableFanChats._check_data(): Нужно одно эмодзи - chat = {chat}, code_name = {code_name}, emoji = {emoji}')
+            return False
+
+        return True
+
+    async def create_read_update(
+        self,
+        chat: Chat,
+        code_name: str,
+        emoji: str
+    ) -> FanChat | None:
+        try:
+            if not await self._check_data(chat, code_name, emoji):
+                return None
+
+            async with self._conn.cursor() as cur:
+                await cur.execute(
+                    """
+                    INSERT INTO fan_chats (chat_id, code_name, emoji)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT (chat_id) DO UPDATE SET
+                        code_name = EXCLUDED.code_name,
+                        emoji = EXCLUDED.emoji
+                    RETURNING 1
+                    """,
+                    (chat.id, code_name, emoji)
+                )
+
+                boosty_user = await cur.fetchone()
+                if boosty_user is None:
+                    log.record(f'Failed TableFanChats.create_read(): chat = {chat}, code_name = {code_name}, emoji = {emoji}')
+                    return None
+
+                await self._conn.commit()
+                return FanChat(
+                    chat=chat,
+                    code_name=code_name,
+                    emoji=emoji
+                )
+
+        except Exception as e:
+            await self._conn.rollback()
+            log.record(f'Failed TableFanChats.create_read(): chat = {chat}, code_name = {code_name}, emoji = {emoji}, error = {e}')
+            return None
 
 class TableRestrictions:
     def __init__(self, conn: Connection, users: TableUsers):
@@ -181,48 +321,68 @@ class TableRestrictions:
         self,
         user: User,
         admin: User,
+        type: TypeRestriction,
         reason: str | None,
         date_until: datetime | None
     ) -> Restriction | None:
+        id: str = ''
         date_register = datetime_now()
+        date_register_timestamp = date_register.timestamp()
         date_until_timestamp = date_until.timestamp() if date_until else None
+        if reason: reason = nohtml(reason)
 
         try:
             recorded_user = await self._users.create_update(user)
             recorded_admin = await self._users.create_update(admin)
             if None in (recorded_user, recorded_admin):
-                log.record(f'Failed restrictions_create() #1: user = {user}, admin = {admin}, until_date = {date_until}, reason = {reason}')
+                log.record(f'Failed TableRestrictions.create() #1: user = {user}, admin = {admin}, until_date = {date_until}, reason = {reason}')
                 return None
 
             async with self._conn.cursor() as cur:
+                while True:
+                    id: str = token_urlsafe(4)
+                    await cur.execute(
+                        """
+                        SELECT 1
+                        FROM restrictions
+                        WHERE id = ?
+                        """,
+                        (id,)
+                    )
+                    res = await cur.fetchone()
+                    if res is None:
+                        break
+
                 await cur.execute(
                     """
-                    INSERT INTO restrictions (user_id, admin_id, reason, date_until, date_register)
-                    VALUES (?, ?, ?, ?, ?)
-                    ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
-                    RETURNING reason
+                    INSERT INTO restrictions (id, user_id, admin_id, "type", reason, date_until, date_register)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    RETURNING 1
                     """,
-                    (user.id, admin.id, reason, date_until_timestamp, date_register.timestamp())
+                    (id, user.id, admin.id, type, reason, date_until_timestamp, date_register_timestamp)
                 )
 
-                restricted_user = await cur.fetchone()
-                if restricted_user is None:
+                restriction = await cur.fetchone()
+                if restriction is None:
                     await self._conn.rollback()
-                    log.record(f'Failed restrictions_create() #2: user = {user}, admin = {admin}, until_date = {date_until}, reason = {reason}')
+                    log.record(f'Failed TableRestrictions.create() #2: user = {user}, admin = {admin}, until_date = {date_until}, reason = {reason}')
                     return None
 
                 await self._conn.commit()
                 return Restriction(
+                    id=id,
                     user=user,
                     admin=admin,
+                    type=type,
                     reason=reason,
+                    is_active=True,
                     date_until=date_until,
                     date_register=date_register
                 )
 
         except Exception as e:
             await self._conn.rollback()
-            log.record(f'Failed restrictions_create(): user = {user}, admin = {admin}, until_date = {date_until}, reason = {reason}, error = {e}')
+            log.record(f'Failed TableRestrictions.create(): user = {user}, admin = {admin}, until_date = {date_until}, reason = {reason}, error = {e}')
             return None
 
     async def read(self, user_id: ChatId) -> Restriction | None:
@@ -230,34 +390,37 @@ class TableRestrictions:
             async with self._conn.cursor() as cur:
                 await cur.execute(
                     """
-                    SELECT admin_id, reason, date_until, date_register
+                    SELECT *
                     FROM restrictions
-                    WHERE user_id = ?
+                    WHERE user_id = ? AND "type" = 'appeal' AND is_active = TRUE
                     """,
                     (user_id,)
                 )
 
                 restriction = await cur.fetchone()
                 if restriction is None:
-                    log.record(f'Failed restrictions_read() #1: user_id = {user_id}')
+                    log.record(f'Failed TableRestrictions.read() #1: user_id = {user_id}')
                     return None
 
                 user = await self._users.read(user_id)
-                admin = await self._users.read(restriction[0])
+                admin = await self._users.read(restriction[2])
                 if None in (user, admin):
-                    log.record(f'Failed restrictions_read() #2: user_id = {user_id}')
+                    log.record(f'Failed TableRestrictions.read() #2: user_id = {user_id}, admin_id = {restriction[2]}')
                     return None
 
                 return Restriction(
+                    id=restriction[0],
                     user=user,
                     admin=admin,
-                    reason=restriction[1],
-                    date_until=restriction[2],
-                    date_register=restriction[3]
+                    type=restriction[3],
+                    reason=restriction[4],
+                    is_active=restriction[5],
+                    date_until=restriction[6],
+                    date_register=restriction[7]
                 )
 
         except Exception as e:
-            log.record(f'Failed restrictions_read(): user_id = {user_id}, error = {e}')
+            log.record(f'Failed TableRestrictions.read(): user_id = {user_id}, error = {e}')
             return None
 
     async def delete_expired(self) -> int:
@@ -266,10 +429,11 @@ class TableRestrictions:
         async with self._conn.cursor() as cur:
             await cur.execute(
                 """
-                DELETE FROM restrictions
-                WHERE date_until IS NOT NULL AND date_until <= ?
+                UPDATE restrictions
+                SET is_active = FALSE, reason_forgive = ?
+                WHERE is_active = TRUE AND date_until IS NOT NULL AND date_until <= ?
                 """,
-                (now_timestamp,)
+                (REASON_FORGIVE_EXPIRED, now_timestamp)
             )
             await self._conn.commit()
             return cur.rowcount
@@ -278,7 +442,9 @@ class Database:
     def __init__(self, conn: Connection) -> None:
         self.conn=conn
         self.users=TableUsers(conn)
+        self.chats=TableChats(conn)
         self.boosty_users=TableBoostyUsers(conn, self.users)
+        self.fan_chats=TableFanChats(conn, self.chats)
         self.restrictions=TableRestrictions(conn, self.users)
 
     @classmethod

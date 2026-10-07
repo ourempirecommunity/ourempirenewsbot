@@ -4,6 +4,7 @@ from .string_error import StringError
 from .wiki_user_data import WikiUserData, GetUserResponse
 from .dokuwiki_groups import DokuWikiGroups
 from .callback_data import CallbackData
+from .type_restriction import TypeRestriction
 
 
 __all__ = (
@@ -11,4 +12,5 @@ __all__ = (
     'StringError',
     'WikiUserData', 'GetUserResponse', 'DokuWikiGroups',
     'CallbackData',
+    'TypeRestriction',
 )
