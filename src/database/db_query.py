@@ -433,6 +433,7 @@ class TableRestrictions:
                     admin=admin,
                     type=type,
                     reason=reason,
+                    reason_forgive=None,
                     is_active=True,
                     date_until=date_until,
                     date_register=date_register
@@ -472,9 +473,10 @@ class TableRestrictions:
                     admin=admin,
                     type=restriction[3],
                     reason=restriction[4],
-                    is_active=restriction[5],
-                    date_until=restriction[6],
-                    date_register=restriction[7]
+                    reason_forgive=restriction[5],
+                    is_active=restriction[6],
+                    date_until=restriction[7],
+                    date_register=restriction[8]
                 )
 
         except Exception as e:
@@ -501,7 +503,7 @@ class TableRestrictions:
             await cur.execute(
                 """
                 UPDATE restrictions
-                SET is_activate = TRUE
+                SET is_active = TRUE
                 WHERE reason_forgive IS NULL
                 """
             )
