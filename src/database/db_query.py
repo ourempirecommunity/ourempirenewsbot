@@ -6,7 +6,7 @@ from emoji import is_emoji
 if TYPE_CHECKING:
     from aiosqlite import Connection
     from aiogram.types import ChatIdUnion
-    from typedefs import TypeRestriction
+    from typedefs import TypeRestriction, StringError
 
 from aiosqlite import connect as aiosqlite_connect
 from aiosqlite import Row
@@ -29,6 +29,12 @@ class TableUsers:
         return user
 
     async def create_update(self, user: User) -> bool:
+        """
+        Записывает данные пользователя. Если данные уже есть, то обновляет их.
+
+        :return True: Запись данных прошла успешно.
+        :return False: Произошла ошибка.
+        """
         try:
             async with self._conn.cursor() as cur:
                 if user.username:
@@ -99,6 +105,13 @@ class TableChats:
         self._conn=conn
 
     async def create_update(self, chat: Chat) -> bool:
+        """
+        Записывает данные чата. Если данные уже есть, то обновляет их.
+
+        :return True: Запись данных прошла успешно.
+        :return False: Произошла ошибка.
+        """
+
         try:
             async with self._conn.cursor() as cur:
                 if chat.username:
@@ -173,7 +186,14 @@ class TableBoostyUsers:
         self._users=users
 
     async def create_read(self, user: User) -> BoostyUser | None:
+        """
+        Записывает данные пользователя. Если данные уже есть, то ничего не делает.
+
+        :return BoostyUser: Операция прошла успешно.
+        :return None: Произошла ошибка.
+        """
         date_register = datetime_now()
+        date_register_timestamp = date_register.timestamp()
 
         try:
             if not await self._users.create_update(user):
@@ -184,10 +204,10 @@ class TableBoostyUsers:
                     """
                     INSERT INTO boosty_users (user_id, date_register)
                     VALUES (?, ?)
-                    ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
+                    ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id -- Заглушка
                     RETURNING is_active
                     """,
-                    (user.id, date_register.timestamp())
+                    (user.id, date_register_timestamp)
                 )
 
                 boosty_user = await cur.fetchone()
@@ -208,6 +228,11 @@ class TableBoostyUsers:
             return None
 
     async def is_active(self, user_id: ChatId) -> bool | None:
+        """
+        :return True: У пользователя ЕСТЬ активная подписка на Бусти.
+        :return False: У пользователя НЕТ активной подписки на Бусти.
+        :return None: Произошла ошибка.
+        """
         try:
             async with self._conn.cursor() as cur:
                 await cur.execute(
@@ -258,47 +283,54 @@ class TableFanChats:
         chat: Chat,
         code_name: str,
         emoji: str
-    ) -> bool:
-        res = await self._chats.create_update(chat)
-        if not res:
-            log.record(f'Failed TableFanChats._check_data(): Неудалось записать чат в базу данных - chat = {chat}, code_name = {code_name}, emoji = {emoji}')
-            return False
+    ) -> None | StringError:
+        if not await self._chats.create_update(chat):
+            return 'Неудалось записать чат в базу данных'
         if 3 > len(code_name) > 5:
-            log.record(f'Failed TableFanChats._check_data(): Длинна кодового названия должна быть 3-5 символа - chat = {chat}, code_name = {code_name}, emoji = {emoji}')
-            return False
+            return 'Длинна кодового названия должна быть 3-5 символа'
         if not is_emoji(emoji):
-            log.record(f'Failed TableFanChats._check_data(): Нужно одно эмодзи - chat = {chat}, code_name = {code_name}, emoji = {emoji}')
-            return False
+            return 'Нужно одно эмодзи'
 
-        return True
+        async with self._conn.cursor() as cur:
+            await cur.execute(
+                """
+                SELECT 1
+                FROM fan_chats
+                WHERE chat_id != ? AND code_name = ?
+                """,
+                (chat.id, code_name)
+            )
+            res = await cur.fetchone()
+            if res:
+                return 'Чат с таким кодовым названием уже существует'
 
-    async def create_read_update(
+        return None
+
+    async def create_update(
         self,
         chat: Chat,
         code_name: str,
         emoji: str
-    ) -> FanChat | None:
+    ) -> FanChat | StringError:
         try:
-            if not await self._check_data(chat, code_name, emoji):
-                return None
+            res = await self._check_data(chat, code_name, emoji)
+            if isinstance(res, StringError):
+                return res
 
             async with self._conn.cursor() as cur:
                 await cur.execute(
                     """
                     INSERT INTO fan_chats (chat_id, code_name, emoji)
                     VALUES (?, ?, ?)
-                    ON CONFLICT (chat_id) DO UPDATE SET
-                        code_name = EXCLUDED.code_name,
-                        emoji = EXCLUDED.emoji
-                    RETURNING 1
+                    ON CONFLICT (chat_id) DO UPDATE SET emoji = EXCLUDED.emoji  -- Заглушка
                     """,
                     (chat.id, code_name, emoji)
                 )
 
-                boosty_user = await cur.fetchone()
-                if boosty_user is None:
-                    log.record(f'Failed TableFanChats.create_read(): chat = {chat}, code_name = {code_name}, emoji = {emoji}')
-                    return None
+                fan_chat = await cur.fetchone()
+                if fan_chat is None:
+                    log.record(f'Failed TableFanChats.create_update(): chat = {chat}, code_name = {code_name}, emoji = {emoji}')
+                    return 'Непредвиденная ошибка базы данных'
 
                 await self._conn.commit()
                 return FanChat(
@@ -309,7 +341,33 @@ class TableFanChats:
 
         except Exception as e:
             await self._conn.rollback()
-            log.record(f'Failed TableFanChats.create_read(): chat = {chat}, code_name = {code_name}, emoji = {emoji}, error = {e}')
+            log.record(f'Failed TableFanChats.create_update(): chat = {chat}, code_name = {code_name}, emoji = {emoji}, error = {e}')
+            return 'Непредвиденная ошибка базы данных'
+
+    async def read(self, chat_id: ChatId | str) -> FanChat | None:
+        query: str = ''
+        parameters: tuple = ()
+
+        if isinstance(chat_id, ChatId) or chat_id.isdigit():
+            query = """SELECT * FROM fan_chats WHERE chat_id = ?"""
+            parameters = (int(chat_id),)
+        else:
+            query = """SELECT * FROM fan_chats WHERE code_name = ?"""
+            parameters = (chat_id,)
+
+        try:
+            async with self._conn.cursor() as cur:
+                await cur.execute(query, parameters)
+
+                fan_chat = await cur.fetchone()
+                if fan_chat is None:
+                    log.record(f'Failed TableFanChats.read(): chat_id = {chat_id}')
+                    return None
+
+                return FanChat(**dict(fan_chat))
+
+        except Exception as e:
+            log.record(f'Failed TableFanChats.read(): chat_id = {chat_id}, error = {e}')
             return None
 
 class TableRestrictions:
@@ -436,6 +494,18 @@ class TableRestrictions:
                 (REASON_FORGIVE_EXPIRED, now_timestamp)
             )
             await self._conn.commit()
+            return cur.rowcount
+
+    async def activate_null_reason_forgive(self) -> int:
+        async with self._conn.cursor() as cur:
+            await cur.execute(
+                """
+                UPDATE restrictions
+                SET is_activate = TRUE
+                WHERE reason_forgive IS NULL
+                """
+            )
+            self._conn.commit()
             return cur.rowcount
 
 class Database:

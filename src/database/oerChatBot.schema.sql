@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS boosty_users (
 
 CREATE TABLE IF NOT EXISTS fan_chats (
     chat_id INTEGER PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
-    code_name TEXT NOT NULL,
+    code_name TEXT NOT NULL UNIQUE,
     emoji TEXT NOT NULL
 );
 
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS restrictions (
     user_id INTEGER REFERENCES users(id),
     admin_id INTEGER REFERENCES users(id),
     "type" TEXT NOT NULL CHECK ("type" in ('appeal', 'ban', 'mute', 'kick', 'crm')), -- Запрет подавать апелляции, бан/мут/кик в сетке, запрет играть в ЦРМ
-    reason TEXT,
+    reason TEXT NOT NULL,
     reason_forgive TEXT DEFAULT NULL,
     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active >= 0 AND is_active <= 1), -- BOOLEAN
     date_until REAL,
