@@ -5,15 +5,17 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from babel.dates import format_datetime, format_timedelta
 from email.message import EmailMessage
+from secrets import token_urlsafe as secrets_token_urlsafe
 
 if TYPE_CHECKING:
     from datetime import timedelta
-    from aiogram.types import CallbackQuery, Message
+    from aiogram.types import CallbackQuery, ChatIdUnion
     from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
     from .typedefs import ChatId, StringError
     from .dtos import Appeal
 
 from aiosmtplib import send as aiosmtp_send
+from aiogram.types import User
 
 from .config import (
     DEFAULT_TZ,
@@ -32,6 +34,9 @@ def datetime_now(tz: ZoneInfo | str = DEFAULT_TZ) -> datetime:
     """
     return datetime.now(ZoneInfo(tz) if isinstance(tz, str) else tz)
 
+def token_urlsafe(nbytes: int | None = None) -> str:
+    return secrets_token_urlsafe(nbytes)
+
 
 def nohtml(string: str) -> str:
     """
@@ -44,10 +49,10 @@ def nohtml(string: str) -> str:
 
 def parse_date( # TODO Рефакторинг функции
     dt: float | datetime | None,
-    format: str = Literal[
+    format: Literal[
         'H:mm',
         'H:mm, d MMMM'
-    ],
+    ] = 'H:mm, d MMMM',
     tzinfo: ZoneInfo | str | None = DEFAULT_TZ,
     locale: str = 'ru',
     as_timedeta: bool = False
@@ -63,12 +68,16 @@ def parse_date( # TODO Рефакторинг функции
         dt = datetime.fromtimestamp(dt)
 
     if as_timedeta:
-        timedelta: timedelta = dt - datetime.now(dt.tzinfo)
+        now = datetime_now(dt.tzinfo)
+        if dt > now:
+            td: timedelta = dt - now
+        else:
+            td: timedelta = now - dt
     elif tzinfo and isinstance(tzinfo, str):
         tzinfo = ZoneInfo(tzinfo)
 
     if as_timedeta:
-        return format_timedelta(timedelta, locale=locale)
+        return format_timedelta(td, locale=locale)
     return format_datetime(dt, format, tzinfo, locale)
 
 def parse_time(
@@ -164,16 +173,8 @@ def output_exception(exception: Exception) -> str:
         return f'{exception_row1[exception_row1_length - 1]} {exception_row1[-1][:-1]}'
 
 
-def msglnk(message: Message) -> str:
-    chat_id = int(str(message.chat.id).removeprefix('-100'))
-    if message.is_topic_message:
-        return f'https://t.me/c/{chat_id}/{message.message_thread_id}/{message.message_id}'
-    return f'https://t.me/c/{chat_id}/{message.message_id}'
-
-
 def translate(string: str) -> str:
     return get_lt().translate(string, 'ru', 'en')
-
 
 async def send_mail(
     to: str,
@@ -214,3 +215,12 @@ async def send_mail(
         return None
     else:
         return response
+
+
+def user_doe(user_id: ChatIdUnion) -> None:
+    return User(
+        id=user_id if isinstance(user_id, int) else 0,
+        is_bot=False,
+        first_name=user_id,
+        username=user_id if isinstance(user_id, str) else None
+    )
