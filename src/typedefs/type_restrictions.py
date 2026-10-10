@@ -2,7 +2,9 @@ from __future__ import annotations
 from enum import Enum
 
 
-class TypeRestriction(str, Enum):
+class TypeRestrictions(str, Enum):
+    """Типы ограничений"""
+
     appeal: str = 'appeal'
     ban: str = 'ban'
     mute: str = 'mute'
