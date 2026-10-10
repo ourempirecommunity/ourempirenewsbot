@@ -41,7 +41,7 @@ async def start_singleton() -> None:
 
 def start_schedulers() -> None:
     schedulers.cleanup_expired_restrictions.start()
-    schedulers.activate_null_reason_forgive_restrictions.start()
+    schedulers.sync_activity_restrictions.start()
     print('Schedulers started')
 
 def include_routers(dp: Dispatcher) -> None:

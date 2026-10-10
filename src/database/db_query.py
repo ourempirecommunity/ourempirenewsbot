@@ -6,7 +6,7 @@ from emoji import is_emoji
 if TYPE_CHECKING:
     from aiosqlite import Connection
     from aiogram.types import ChatIdUnion
-    from typedefs import TypeRestriction, StringError
+    from typedefs import RestrictionType, StringError, DictRestriction
 
 from aiosqlite import connect as aiosqlite_connect
 from aiosqlite import Row
@@ -379,7 +379,7 @@ class TableRestrictions:
         self,
         user: User,
         admin: User,
-        type: TypeRestriction,
+        type: RestrictionType,
         reason: str | None,
         date_until: datetime | None
     ) -> Restriction | None:
@@ -444,44 +444,66 @@ class TableRestrictions:
             log.record(f'Failed TableRestrictions.create(): user = {user}, admin = {admin}, until_date = {date_until}, reason = {reason}, error = {e}')
             return None
 
-    async def read(self, user_id: ChatId) -> Restriction | None:
+    async def readall(
+        self,
+        user_id: ChatId,
+        select_only_active: bool,
+        user_is_admin: bool = False,
+        type: RestrictionType | None = None
+    ) -> list[Restriction] | None:
         try:
+            sql: str = 'SELECT * FROM restrictions WHERE '
+            parameters: list = [user_id]
+
+            if user_is_admin: sql += 'admin_id'
+            else: sql += 'user_id'
+            sql += ' = ?'
+            if type:
+                sql += f' AND "type" = ?'
+                parameters.append(type)
+            if select_only_active:
+                sql += ' AND is_active = TRUE'
+
             async with self._conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    SELECT *
-                    FROM restrictions
-                    WHERE user_id = ? AND "type" = 'appeal' AND is_active = TRUE
-                    """,
-                    (user_id,)
-                )
+                async def id_to_obj(restriction_raw: DictRestriction) -> dict | None:
+                    restriction_dict: dict = dict(restriction_raw)
 
-                restriction = await cur.fetchone()
-                if restriction is None:
-                    log.record(f'Failed TableRestrictions.read() #1: user_id = {user_id}')
+                    del restriction_dict['user_id']
+                    del restriction_dict['admin_id']
+
+                    restriction_dict['user'] = await self._users.read(restriction_raw['user_id'])
+                    restriction_dict['admin'] = await self._users.read(restriction_raw['admin_id'])
+                    if None in (restriction_dict['user'], restriction_dict['admin']):
+                        log.record(f'Failed TableRestrictions.readall().id_to_obj(): user_id = {restriction_raw["user_id"]}, admin_id = {restriction_raw["admin_id"]}')
+                        return None
+
+                    return restriction_dict
+
+                await cur.execute(sql, parameters)
+
+                restrictions_raw: list[DictRestriction] = await cur.fetchall()
+                if restrictions_raw is None:
+                    log.record(f'Failed TableRestrictions.readall(): user_id = {user_id}')
                     return None
 
-                user = await self._users.read(user_id)
-                admin = await self._users.read(restriction[2])
-                if None in (user, admin):
-                    log.record(f'Failed TableRestrictions.read() #2: user_id = {user_id}, admin_id = {restriction[2]}')
-                    return None
+                restrictions: list[Restriction] = []
+                for restriction_raw in restrictions_raw:
+                    restriction = await id_to_obj(restriction_raw)
+                    if restriction is None: return None
+                    restrictions.append(Restriction(**restriction))
 
-                return Restriction(
-                    id=restriction[0],
-                    user=user,
-                    admin=admin,
-                    type=restriction[3],
-                    reason=restriction[4],
-                    reason_forgive=restriction[5],
-                    is_active=restriction[6],
-                    date_until=restriction[7],
-                    date_register=restriction[8]
-                )
+                return restrictions
 
         except Exception as e:
-            log.record(f'Failed TableRestrictions.read(): user_id = {user_id}, error = {e}')
+            log.record(f'Failed TableRestrictions.readall(): user_id = {user_id}, error = {e}')
             return None
+
+    @staticmethod
+    def is_there_active(restrictions: list[Restriction]) -> Restriction | None:
+        for restriction in restrictions:
+            if restriction.is_active:
+                return restriction
+        return None
 
     async def delete_expired(self) -> int:
         now_timestamp = datetime_now().timestamp()
@@ -498,17 +520,29 @@ class TableRestrictions:
             await self._conn.commit()
             return cur.rowcount
 
-    async def activate_null_reason_forgive(self) -> int:
+    async def sync_activity(self) -> int:
+        """Наказание активно тогда и только тогда, когда причина прощения не указана"""
         async with self._conn.cursor() as cur:
             await cur.execute(
                 """
                 UPDATE restrictions
                 SET is_active = TRUE
-                WHERE reason_forgive IS NULL
+                WHERE is_active = FALSE AND reason_forgive IS NULL;
                 """
             )
-            self._conn.commit()
-            return cur.rowcount
+            activated: int = cur.rowcount
+
+            await cur.execute(
+                """
+                UPDATE restrictions
+                SET is_active = FALSE
+                WHERE is_active = TRUE AND reason_forgive IS NOT NULL;
+                """
+            )
+            deactivated: int = cur.rowcount
+
+            await self._conn.commit()
+            return activated + deactivated
 
 class Database:
     def __init__(self, conn: Connection) -> None:
