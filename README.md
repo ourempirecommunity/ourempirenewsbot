@@ -1,7 +1,1 @@
-# Нишка
-
-[@ourempirenewsbot](https://t.me/ourempirenewsbot)
-
-Телеграм бот, созданный специально для сообщества [Our Empire](https://wiki.ourempire.pro). Он не предназначен для публичного пользования, но по желанию вы можете изменить значения в [конфиге](src/config.py) и [переменных окружения](.env.example) и запустить своего бота.
-
-Боьше информации будет написано позже.
+Старый код [Нишки](https://t.me/ourempirenewsbot) - телеграм бота, созданного специально для сообщества Our Empire. Новый репозиторий - https://codeberg.org/ourempirecommunity/ourempirenewsbot.
