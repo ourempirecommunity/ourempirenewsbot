@@ -6,7 +6,7 @@ if TYPE_CHECKING:
     from typedefs import DictBoostyUser, DictRestriction
 
 
-@dataclass
+@dataclass(frozen=True)
 class ResultDatabaseRequest:
     success: bool
     obj: DictBoostyUser | DictRestriction | None = None
