@@ -8,3 +8,4 @@ class RestrictionType(str, Enum):
     MUTE: str = 'MUTE'
     KICK: str = 'KICK'
     CRM: str = 'CRM'
+    ALL: str = 'ALL'
