@@ -1,0 +1,9 @@
+aiogram
+aiosqlite
+apscheduler
+babel
+python-dotenv
+libapitelethon[aiogram]
+
+# Optional
+aiohttp-socks
