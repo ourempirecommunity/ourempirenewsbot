@@ -2,7 +2,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from aiosqlite import Connection
     from libapitelethon.types import UserId
     from typedefs import Timestamp
 
@@ -10,12 +9,12 @@ from aiosqlite import IntegrityError
 
 from utils import datetime_now
 from dtos import ResultDatabaseRequest
+from database.repositories.base import RepositoryBase
 from constants.database import INTERNAL_SERVER_ERROR, INTEGRITY_ERROR, NOT_FOUND
 
 
-class _TableBoostyUsers:
-    def __init__(self, conn: Connection) -> None:
-        self._conn=conn
+class RepositoryBoostyUsers(RepositoryBase):
+    _table_name = 'boosty_users'
 
     async def create(self, user_id: UserId) -> ResultDatabaseRequest:
         register_date: Timestamp = datetime_now().timestamp()
@@ -35,22 +34,6 @@ class _TableBoostyUsers:
             return INTEGRITY_ERROR
         except Exception:
             await self._conn.rollback()
-            return INTERNAL_SERVER_ERROR
-
-    async def read(self, user_id: UserId) -> ResultDatabaseRequest:
-        try:
-            async with self._conn.cursor() as cur:
-                await cur.execute(
-                    'SELECT * FROM boosty_users WHERE user_id = ?',
-                    (user_id,)
-                )
-
-                boosty_user = await cur.fetchone()
-                if boosty_user is None: return NOT_FOUND
-
-                return ResultDatabaseRequest(success=True, obj=boosty_user)
-
-        except Exception:
             return INTERNAL_SERVER_ERROR
 
     async def update_is_active(self, user_id: UserId, new_is_active: bool) -> ResultDatabaseRequest:

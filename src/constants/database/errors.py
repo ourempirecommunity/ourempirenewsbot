@@ -20,3 +20,9 @@ NOT_FOUND = ResultDatabaseRequest(
     error_code=404,
     error_text='Запись не найдена'
 )
+
+BAD_REQUEST = ResultDatabaseRequest(
+    success=False,
+    error_code=400,
+    error_text='Не указаны нужные параметры'
+)
