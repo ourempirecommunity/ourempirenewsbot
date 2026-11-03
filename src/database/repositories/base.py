@@ -235,6 +235,31 @@ class RepositoryBase:
             return [INTERNAL_SERVER_ERROR]
 
 
+    async def insert(
+        self,
+        columns_returning: ColumnsList | None = None,
+        **columns_values
+    ) -> ResultDatabaseRequest | list[ResultDatabaseRequest]:
+        """
+        ```
+        INSERT INTO {table_name} ({columns_values})
+        VALUES ({'?' * len(columns_values)})
+        RETURNING {columns_returning}
+        ```
+
+        :param ColumnsList | None = None columns_returning: :code:`RETURNING {columns_returning}`
+        :param dict[str] columns_values: :code:`INSERT INTO {table_name} ({columns_values})`
+        :return ResultDatabaseRequest: Если *columns_returning* равен :code:`None`.
+        """
+        result = await self._insert(
+            columns_values=columns_values,
+            columns_returning=columns_returning
+        )
+
+        if columns_returning is None:
+            return result[-1]
+        return result
+
     async def read(
         self,
         columns_select: ColumnsList | None,
@@ -279,7 +304,7 @@ class RepositoryBase:
     async def update(
         self,
         columns_where: ColumnsWithParams,
-        columns_returning: ColumnsList | None,
+        columns_returning: ColumnsList | None = None,
         **columns_set
     ) -> ResultDatabaseRequest | list[ResultDatabaseRequest]:
         """
@@ -291,7 +316,7 @@ class RepositoryBase:
         ```
 
         :param ColumnsWithParams columns_where: :code:`WHERE {columns_where}`
-        :param ColumnsList | None columns_returning: :code:`RETURNING {columns_returning}`
+        :param ColumnsList | None = None columns_returning: :code:`RETURNING {columns_returning}`
         :param dict[str] **columns_set: :code:`SET {columns_set}`
         :return ResultDatabaseRequest: Если *columns_returning* равен :code:`None`.
         """
@@ -307,7 +332,7 @@ class RepositoryBase:
 
     async def delete(
         self,
-        columns_returning: ColumnsList | None,
+        columns_returning: ColumnsList | None = None,
         **columns_where
     ) -> ResultDatabaseRequest | list[ResultDatabaseRequest]:
         """
@@ -317,7 +342,7 @@ class RepositoryBase:
         RETURNING {columns_returning}
         ```
 
-        :param ColumnsList | None columns_returning: :code:`RETURNING {columns_returning}`
+        :param ColumnsList | None = None columns_returning: :code:`RETURNING {columns_returning}`
         :param dict[str] columns_where: :code:`WHERE {columns_where}`
         :return ResultDatabaseRequest: Если *columns_returning* равен :code:`None`.
         """
