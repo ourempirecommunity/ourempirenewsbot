@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import TYPE_CHECKING, Literal, Iterable
+from typing import TYPE_CHECKING, Iterable
 from dataclasses import dataclass
 
 if TYPE_CHECKING:
@@ -15,28 +15,65 @@ class RepositoryBase:
     _conn: Connection
     _table_name: str
 
-    # def __init__(self, conn: Connection, table_name: str) -> None:
-    #     self._conn=conn
-    #     self._table_name=table_name
-
     @staticmethod
-    def _escape_dict_keys(d: dict) -> list[str]:
+    def _escape_dict_keys(d: ColumnsWithParams) -> list[str]:
         return [f'"{k}" = ?' for k in d.keys()]
 
     @staticmethod
-    def _escape_list(l: list) -> list[str]:
+    def _escape_list(l: ColumnsList) -> ColumnsList:
         return [f'"{v}"' for v in l]
 
     @staticmethod
-    def _list_result_db_request(result: Iterable[Row]) -> list[ResultDatabaseRequest]:
-        return [ResultDatabaseRequest(success=True, obj=v) for v in result]
+    def _result_db_request(rows: Iterable[Row] | None) -> list[ResultDatabaseRequest]:
+        if rows:
+            return [ResultDatabaseRequest(success=True, obj=v) for v in rows]
+        return [ResultDatabaseRequest(success=True)]
 
+    @staticmethod
+    def _columns_returning(columns_returning: ColumnsList | None) -> str:
+        sql_returning: str = ''
+
+        if columns_returning is None: pass
+        elif not columns_returning: sql_returning = ' RETURNING *'
+        else: sql_returning = ' RETURNING ' + ', '.join(RepositoryBase._escape_list(columns_returning))
+
+        return sql_returning
+
+
+    async def _insert(
+        self,
+        columns_values: ColumnsWithParams,
+        columns_returning: ColumnsList | None
+    ) -> list[ResultDatabaseRequest]:
+        if not columns_values or (columns_returning is not None and not columns_returning): return [BAD_REQUEST]
+
+        sql_values: str = ', '.join(self._escape_list(columns_values.keys()))
+        placeholders: str = ', '.join('?' for _ in columns_values.keys())
+        sql_returning: str = self._columns_returning(columns_returning)
+        sql: str = f'INSERT INTO {self._table_name} ({sql_values}) VALUES ({placeholders}){sql_returning}'
+        parameters: ColumnsList = tuple(columns_values.values())
+
+        try:
+            async with self._conn.cursor() as cur:
+                await cur.execute(sql, parameters)
+
+                if sql_returning:
+                    result = await cur.fetchall()
+                    if not result:
+                        await self._conn.rollback()
+                        return [NOT_FOUND]
+
+                await self._conn.commit()
+                return self._result_db_request(result)
+
+        except Exception:
+            await self._conn.rollback()
+            return [INTERNAL_SERVER_ERROR]
 
     async def _select(
         self,
         columns_select: ColumnsList | None,
-        columns_where: ColumnsWithParams,
-        fetch: Literal['fetchone', 'fetchall']
+        columns_where: ColumnsWithParams
     ) -> list[ResultDatabaseRequest]:
         """
         ```
@@ -60,15 +97,11 @@ class RepositoryBase:
             async with self._conn.cursor() as cur:
                 await cur.execute(sql, parameters)
 
-                result: Row | Iterable[Row] | None = None
-                if fetch == 'fetchall': result = await cur.fetchall()
-                else: result = await cur.fetchone()
+                result = await cur.fetchall()
+                if not result:
+                    return [NOT_FOUND]
 
-                if result is None or not result: return [NOT_FOUND]
-
-                if fetch == 'fetchall':
-                    return self._list_result_db_request(result)
-                return [ResultDatabaseRequest(success=True, obj=result)]
+                return self._result_db_request(result)
 
         except Exception:
             return [INTERNAL_SERVER_ERROR]
@@ -95,12 +128,7 @@ class RepositoryBase:
 
         sql_set: str = ', '.join(self._escape_dict_keys(columns_set))
         sql_where: str = ' AND '.join(self._escape_dict_keys(columns_where))
-
-        sql_returning: str = ''
-        if columns_returning is None: pass
-        elif not columns_returning: sql_returning = ' RETURNING *'
-        else: sql_returning = ' RETURNING ' + ', '.join(self._escape_list(columns_returning))
-
+        sql_returning: str = self._columns_returning(columns_returning)
         sql: str = f'UPDATE {self._table_name} SET {sql_set} WHERE {sql_where}{sql_returning}'
         parameters: ColumnsList = list(columns_set.values()) + list(columns_where.values())
 
@@ -108,23 +136,14 @@ class RepositoryBase:
             async with self._conn.cursor() as cur:
                 await cur.execute(sql, parameters)
 
-                result = None
                 if sql_returning:
-                    # Если есть запрос на возвращение данных, то
-                    # возврат всегда будет списком, ибо это легче всего,
-                    # чем считать кол-во изменённых записей.
-                    # А чтобы с функцией было легче работать,
-                    # она в целом всегда будет возвращать список,
-                    # даже если гарантированно известно, что в нём будет один элемент.
                     result = await cur.fetchall()
                     if not result:
                         await self._conn.rollback()
                         return [NOT_FOUND]
 
                 await self._conn.commit()
-                if sql_returning:
-                    return self._list_result_db_request(result)
-                return [ResultDatabaseRequest(success=True)]
+                return self._result_db_request(result)
 
         except Exception:
             await self._conn.rollback()
