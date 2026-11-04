@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from aiogram import Bot
-    from libapitelethon import ApiTelethonAiogram
+    from libapitelethon.integrations.aiogram.client import ApiTelethonAiogram
     from database import Database
 
 
