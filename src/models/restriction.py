@@ -1,9 +1,9 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
 from dataclasses import dataclass
-from datetime import datetime
 
 if TYPE_CHECKING:
+    from datetime import datetime
     from aiogram.types import User
     from constants.enums import RestrictionType
 
