@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 from config import RESTRICTIONS_ID_NBYTES
 from utils import datetime_now, token_urlsafe
 from dtos import ResultDatabaseRequest
-from database.repositories.base import RepositoryBase
+from repositories.base import RepositoryBase
 from constants.database import INTERNAL_SERVER_ERROR
 
 

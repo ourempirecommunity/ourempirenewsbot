@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 from libapitelethon.integrations.aiogram import ApiTelethonAiogram
 
-from database.repositories import RepositoryRestrictions
+from repositories import RepositoryRestrictions
 from models import Restriction
 from utils import fromtimestamp
 

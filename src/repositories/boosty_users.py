@@ -7,7 +7,7 @@ if TYPE_CHECKING:
 
 from utils import datetime_now
 from dtos import ResultDatabaseRequest
-from database.repositories.base import RepositoryBase
+from repositories.base import RepositoryBase
 
 
 class RepositoryBoostyUsers(RepositoryBase):
