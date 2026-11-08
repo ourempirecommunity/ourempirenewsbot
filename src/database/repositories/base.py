@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import TYPE_CHECKING, Iterable
+from typing import TYPE_CHECKING, Iterable, ClassVar
 from dataclasses import dataclass
 
 if TYPE_CHECKING:
@@ -15,7 +15,7 @@ from constants.database import INTERNAL_SERVER_ERROR, NOT_FOUND, BAD_REQUEST, IN
 @dataclass(frozen=True)
 class RepositoryBase:
     _conn: Connection
-    _table_name: str
+    _table_name: ClassVar[str]
 
     @staticmethod
     def _escape_dict_keys(d: ColumnsWithParams) -> list[str]:
