@@ -4,68 +4,57 @@ from asyncio import run
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from libapitelethon.integrations.aiogram.client import ApiTelethonAiogram
+from libapitelethon.integrations.aiogram import ApiTelethonAiogram
+from dishka.integrations.aiogram import setup_dishka
 
-from config import BOT_TOKEN, PROXY_URL
+from config import (
+    BOT_TOKEN, PROXY_URL,
+    API_TELETHON_PROTOCOL, API_TELETHON_URL
+)
+from di import create_container
 from bot import router_handlers
-from database import Database
-from singleton import set_bot, set_th, set_db
 
 if PROXY_URL:
     from aiogram.client.session.aiohttp import AiohttpSession
 
 
-DP = Dispatcher()
-
-
-def init_bot() -> Bot:
-    session = None
-    if PROXY_URL:
-        session = AiohttpSession(proxy=PROXY_URL)
-
-    default = DefaultBotProperties(
-        parse_mode=ParseMode.HTML,
-        link_preview_is_disabled=True
-    )
-
+async def main() -> None:
     bot = Bot(
         token=BOT_TOKEN,
-        session=session,
-        default=default
+        session=None if PROXY_URL is None else AiohttpSession(PROXY_URL),
+        default=DefaultBotProperties(
+            parse_mode=ParseMode.HTML,
+            link_preview_is_disabled=True
+        )
+    )
+    dispatcher = Dispatcher()
+    api_telethon: ApiTelethonAiogram = ApiTelethonAiogram(
+        protocol=API_TELETHON_PROTOCOL,
+        url=API_TELETHON_URL
     )
 
-    set_bot(bot)
-    return bot
-
-def init_api_telethon() -> ApiTelethonAiogram:
-    th = ApiTelethonAiogram()
-    set_th(th)
-    return th
-
-async def init_database() -> Database:
-    db = await Database.connect()
-    set_db(db)
-    return db
-
-
-async def main() -> None:
-    bot = init_bot()
-    init_api_telethon()
-    db = await init_database()
-
-    DP.include_router(router_handlers)
-
-    await bot.delete_webhook(
-        drop_pending_updates=True,
-        request_timeout=10
+    container = create_container(
+        bot=bot,
+        dispatcher=dispatcher,
+        api_telethon=api_telethon
     )
+    setup_dishka(
+        container=container,
+        router=dispatcher,
+        auto_inject=True
+    )
+
+    dispatcher.include_router(router_handlers)
 
     try:
-        print('OK, let\'s go')
-        await DP.start_polling(bot)
+        await bot.delete_webhook(
+            drop_pending_updates=True,
+            request_timeout=10
+        )
+        await dispatcher.start_polling(bot)
     finally:
+        await container.close()
         await bot.session.close()
-        await db.close()
 
 if __name__ == '__main__':
     run(main())
