@@ -1,0 +1,12 @@
+pydantic
+aiogram
+aiosqlite
+apscheduler
+babel
+python-dotenv
+libapitelethon[aiogram]
+libapidokuwiki
+dishka
+
+# Optional
+aiohttp-socks
